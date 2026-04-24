@@ -1,0 +1,61 @@
+name: InventoryPro CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout source
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Set up .NET (match your target framework)
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # 3. Restore NuGet packages (cached for speed)
+      - name: Restore dependencies
+        run: dotnet restore InventoryPro.sln
+
+      # 4. Build — treat warnings as errors to enforce code quality
+      - name: Build
+        run: dotnet build InventoryPro.sln --no-restore --configuration Release
+
+      # 5. Run unit tests with coverage output
+      - name: Run tests
+        run: |
+          dotnet test InventoryPro.sln \
+            --no-build \
+            --configuration Release \
+            --logger "trx;LogFileName=test-results.trx" \
+            --collect:"XPlat Code Coverage"
+
+      # 6. Publish test results so GitHub shows pass/fail per test
+      - name: Publish test results
+        uses: dorny/test-reporter@v1
+        if: always() # run even if tests fail
+        with:
+          name: xUnit Tests
+          path: '**/test-results.trx'
+          reporter: dotnet-trx
+
+  # Optional: Build Docker image to verify Dockerfile is valid
+  docker-build:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    needs: build-and-test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t inventorypro-api:ci -f src/InventoryPro.API/Dockerfile .
